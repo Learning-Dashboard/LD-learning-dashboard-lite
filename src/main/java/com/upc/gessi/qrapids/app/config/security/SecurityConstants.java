@@ -50,6 +50,12 @@ public class SecurityConstants {
 
 	};
 
+    /** API endpoints that need neither the API key nor a session. */
+    public static final String[] PUBLIC_API_MATCHERS = {
+            "/api/serverUrl",
+            "/api/assessSIUrl"
+    };
+
     public static final String[] GLOBAL_MATCHERS = {
             LOGIN_VIEW_URL,
             "/home",

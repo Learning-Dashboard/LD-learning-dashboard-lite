@@ -1,9 +1,11 @@
 package com.upc.gessi.qrapids.app.config.security;
 
+import org.junit.After;
 import org.junit.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import javax.servlet.ServletException;
 import javax.servlet.http.Cookie;
@@ -14,14 +16,20 @@ import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.LD_API
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class LdApiKeyFilterTest {
 
     private static final String API_KEY = "test-service-api-key";
 
+    @After
+    public void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
     @Test
     public void rejectsApiRequestWithoutApiKey() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/projects");
+        MockHttpServletRequest request = request("GET", "/api/projects");
         MockHttpServletResponse response = runFilter(request);
 
         assertEquals(401, response.getStatus());
@@ -30,7 +38,7 @@ public class LdApiKeyFilterTest {
 
     @Test
     public void rejectsApiRequestWithWrongApiKey() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/projects");
+        MockHttpServletRequest request = request("GET", "/api/projects");
         request.addHeader(LD_API_KEY_HEADER, "wrong-key");
         MockHttpServletResponse response = runFilter(request);
 
@@ -39,29 +47,31 @@ public class LdApiKeyFilterTest {
 
     @Test
     public void allowsApiRequestWithValidApiKey() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/projects");
+        MockHttpServletRequest request = request("GET", "/api/projects");
         request.addHeader(LD_API_KEY_HEADER, API_KEY);
         MockFilterChain chain = new MockFilterChain();
         MockHttpServletResponse response = runFilter(request, chain);
 
         assertEquals(200, response.getStatus());
         assertNotNull(chain.getRequest());
+        assertTrue(SecurityContextHolder.getContext().getAuthentication().isAuthenticated());
     }
 
     @Test
     public void allowsApiRequestWithSessionCookieForExistingJwtFlow() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/projects");
+        MockHttpServletRequest request = request("GET", "/api/projects");
         request.setCookies(new Cookie(COOKIE_STRING, "jwt-token"));
         MockFilterChain chain = new MockFilterChain();
         MockHttpServletResponse response = runFilter(request, chain);
 
         assertEquals(200, response.getStatus());
         assertNotNull(chain.getRequest());
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
     }
 
     @Test
     public void allowsPublicApiEndpointWithoutApiKey() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/serverUrl");
+        MockHttpServletRequest request = request("GET", "/api/serverUrl");
         MockFilterChain chain = new MockFilterChain();
         MockHttpServletResponse response = runFilter(request, chain);
 
@@ -71,7 +81,7 @@ public class LdApiKeyFilterTest {
 
     @Test
     public void allowsOptionsWithoutApiKey() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("OPTIONS", "/api/projects");
+        MockHttpServletRequest request = request("OPTIONS", "/api/projects");
         MockFilterChain chain = new MockFilterChain();
         MockHttpServletResponse response = runFilter(request, chain);
 
@@ -87,7 +97,7 @@ public class LdApiKeyFilterTest {
     @Test
     public void allowsBlankApiKeyWhenApiSecurityIsDisabled() throws Exception {
         LdApiKeyFilter filter = new LdApiKeyFilter(false, " ");
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/projects");
+        MockHttpServletRequest request = request("GET", "/api/projects");
         MockFilterChain chain = new MockFilterChain();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -95,6 +105,12 @@ public class LdApiKeyFilterTest {
 
         assertEquals(200, response.getStatus());
         assertNotNull(chain.getRequest());
+    }
+
+    private static MockHttpServletRequest request(String method, String path) {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+        request.setServletPath(path);
+        return request;
     }
 
     private MockHttpServletResponse runFilter(MockHttpServletRequest request)

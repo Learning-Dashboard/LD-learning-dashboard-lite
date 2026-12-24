@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.LOGIN_VIEW_URL;
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.WELCOME_VIEW_URL;
+import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.PUBLIC_API_MATCHERS;
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.PUBLIC_MATCHERS;
 
 @EnableWebSecurity
@@ -82,7 +83,7 @@ public class WebSecurity extends WebSecurityConfigurerAdapter {
 	protected void configure( HttpSecurity http ) throws Exception {
 
 		String public_and_secure = ( this.securityEnable )? "/resources/**" : "/**";
-        String public_api = ( this.apiEnable )?  "/api/**" : "/fonts/**";
+        String[] public_api = ( this.apiEnable )? PUBLIC_API_MATCHERS : new String[0];
 
 
 		http.cors().and().csrf().disable().authorizeRequests() // nosemgrep: java.spring.security.audit.spring-csrf-disabled.spring-csrf-disabled

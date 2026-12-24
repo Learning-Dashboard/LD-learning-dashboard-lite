@@ -322,6 +322,8 @@ public class ProjectsController {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
 
+        studentsController.requireUniqueName(null, dto.getName(), project);
+
         // Crea el nou estudiant
         Student student = new Student();
         student.setName(dto.getName());

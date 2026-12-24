@@ -16,6 +16,4 @@ public interface StudentRepository extends CrudRepository<Student, Long> {
     void deleteAllByProjectId(Long projectId);
 
     Optional<Student> findStudentById(Long id);
-
-    Optional<Student> findStudentByName(String name);
 }

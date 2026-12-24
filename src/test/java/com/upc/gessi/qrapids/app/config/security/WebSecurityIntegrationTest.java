@@ -4,7 +4,6 @@ import com.upc.gessi.qrapids.app.config.libs.AuthTools;
 import com.upc.gessi.qrapids.app.domain.controllers.UsersController;
 import com.upc.gessi.qrapids.app.domain.models.AppUser;
 import com.upc.gessi.qrapids.app.domain.repositories.AppUser.UserRepository;
-import com.upc.gessi.qrapids.app.domain.repositories.Route.RouteRepository;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
 import org.junit.Before;
@@ -24,10 +23,13 @@ import org.springframework.boot.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.junit4.SpringRunner;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -37,19 +39,20 @@ import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.COOKIE
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.LD_API_KEY_HEADER;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.when;
 
 /** Runs the real security configuration on Tomcat, because the path decoding is done by the container. */
 @RunWith(SpringRunner.class)
-@SpringBootTest(classes = ApiAccessIntegrationTest.TestApplication.class,
+@SpringBootTest(classes = WebSecurityIntegrationTest.TestApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
                 "security.enable=true",
                 "security.api.enable=true",
                 "security.jwt.secret=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                "ld.api.key=" + ApiAccessIntegrationTest.API_KEY
+                "ld.api.key=" + WebSecurityIntegrationTest.API_KEY
         })
-public class ApiAccessIntegrationTest {
+public class WebSecurityIntegrationTest {
 
     static final String API_KEY = "test-service-api-key";
 
@@ -72,9 +75,14 @@ public class ApiAccessIntegrationTest {
 
     @RestController
     static class TestApi {
-        @GetMapping({"/api/projects", "/api/serverUrl", "/api/assessSIUrl"})
-        public String get() {
+        @RequestMapping("/**")
+        public String any() {
             return "data";
+        }
+
+        @GetMapping("/api/missing")
+        public String missing() {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
     }
 
@@ -93,15 +101,10 @@ public class ApiAccessIntegrationTest {
     @MockBean
     private UserRepository userRepository;
 
-    @MockBean
-    private RouteRepository routeRepository;
-
     @Before
     public void setUp() {
-        AppUser user = new AppUser();
-        user.setUsername("user");
-        user.setAdmin(false);
-        when(userRepository.findByUsername("user")).thenReturn(user);
+        when(userRepository.findByUsername("user")).thenReturn(new AppUser("user", "user@test", false, "hash"));
+        when(userRepository.findByUsername("admin")).thenReturn(new AppUser("admin", "admin@test", true, "hash"));
     }
 
     @Test
@@ -138,10 +141,7 @@ public class ApiAccessIntegrationTest {
 
     @Test
     public void allowsSessionCookie() throws Exception {
-        String token = Jwts.builder().setSubject("user")
-                .signWith(authTools.getSigningKey(), SignatureAlgorithm.HS512).compact();
-
-        assertEquals(200, get("/api/projects", "Cookie", COOKIE_STRING + "=" + token).getResponseCode());
+        assertEquals(200, statusFor("user", "GET", "/api/projects"));
     }
 
     @Test
@@ -152,12 +152,89 @@ public class ApiAccessIntegrationTest {
 
     @Test
     public void keepsTheStatusOfApiErrors() throws Exception {
-        assertEquals(404, get("/api/unknown", LD_API_KEY_HEADER, API_KEY).getResponseCode());
+        assertEquals(404, get("/api/missing", LD_API_KEY_HEADER, API_KEY).getResponseCode());
     }
 
     @Test
     public void apiKeyOnlyGivesAccessToTheApi() throws Exception {
         assertEquals(403, get("/users", LD_API_KEY_HEADER, API_KEY).getResponseCode());
+    }
+
+    @Test
+    public void usersCanSeeTheAssessmentAndSendFeedback() throws Exception {
+        for (String path : new String[]{"/home", "/logout_user", "/DataProtection", "/QualityAlerts",
+                "/StrategicIndicators/CurrentChart", "/StrategicIndicators/HistoricTable", "/StrategicIndicators/Feedback",
+                "/DetailedStrategicIndicators/CurrentChartRadar", "/QualityFactors/HistoricChart",
+                "/DetailedQualityFactors/CurrentTable", "/Metrics/CurrentChartGauge", "/QualityModelGraph",
+                "/Products/Evaluation", "/ws/info", "/api/metrics/students", "/api/profiles/1"}) {
+            assertEquals(path, 200, statusFor("user", "GET", path));
+        }
+        assertEquals(200, statusFor("user", "POST", "/setupUser"));
+        assertEquals(200, statusFor("user", "POST", "/api/strategicIndicators/1/feedback"));
+    }
+
+    @Test
+    public void usersCannotUseAdministratorViews() throws Exception {
+        for (String path : new String[]{"/users", "/users/", "/%75sers", "/users/1/update", "/usergroups", "/profile",
+                "/Products/Configuration", "/Iterations/Configuration", "/StrategicIndicators/New",
+                "/EditStrategicIndicators/1", "/Phases", "/a/new/view"}) {
+            assertRedirectedWithoutPermission("GET", path);
+        }
+        for (String path : new String[]{"/users", "/users/update", "/users/updateadmin", "/users/resetpassword",
+                "/users/setusergroup", "/users/delete", "/usergroups/update", "/profile/update"}) {
+            assertRedirectedWithoutPermission("POST", path);
+        }
+    }
+
+    @Test
+    public void usersCannotChangeDataThroughTheApi() throws Exception {
+        assertEquals(403, statusFor("user", "PUT", "/api/allowedprojects"));
+        assertEquals(403, statusFor("user", "POST", "/api/projects"));
+        assertEquals(403, statusFor("user", "DELETE", "/api/projects/1"));
+        assertEquals(403, statusFor("user", "GET", "/api/projects/import"));
+        assertEquals(403, statusFor("user", "GET", "/api/projects/import/"));
+        assertEquals(403, statusFor("user", "HEAD", "/api/projects/import"));
+        assertEquals(403, statusFor("user", "GET", "/api/strategicIndicators/fetch"));
+        assertEquals(403, statusFor("user", "GET", "/api/strategicIndicators/%61ssess"));
+        assertEquals(403, statusFor("user", "GET", "/api/assessStrategicIndicators"));
+    }
+
+    @Test
+    public void administratorsAndTheApiKeyKeepFullAccess() throws Exception {
+        for (String path : new String[]{"/users", "/usergroups", "/profile", "/Iterations/Configuration",
+                "/StrategicIndicators/CurrentChart", "/api/projects/import"}) {
+            assertEquals(path, 200, statusFor("admin", "GET", path));
+        }
+        assertEquals(200, statusFor("admin", "POST", "/users/updateadmin"));
+        assertEquals(200, statusFor("admin", "PUT", "/api/allowedprojects"));
+
+        HttpURLConnection request = get("/api/projects/1", LD_API_KEY_HEADER, API_KEY);
+        request.setRequestMethod("DELETE");
+        assertEquals(200, request.getResponseCode());
+        assertEquals(200, get("/api/projects/import", LD_API_KEY_HEADER, API_KEY).getResponseCode());
+    }
+
+    @Test
+    public void rejectsSessionsOfDeletedUsers() throws Exception {
+        assertEquals(302, statusFor("deleted", "GET", "/api/projects"));
+    }
+
+    private void assertRedirectedWithoutPermission(String method, String path) throws IOException {
+        HttpURLConnection request = requestAs("user", method, path);
+        assertEquals(path, 302, request.getResponseCode());
+        assertTrue(path, request.getHeaderField("Location").endsWith("/login?error=User+does+not+have+permission"));
+    }
+
+    private int statusFor(String username, String method, String path) throws IOException {
+        return requestAs(username, method, path).getResponseCode();
+    }
+
+    private HttpURLConnection requestAs(String username, String method, String path) throws IOException {
+        String token = Jwts.builder().setSubject(username)
+                .signWith(authTools.getSigningKey(), SignatureAlgorithm.HS512).compact();
+        HttpURLConnection request = get(path, "Cookie", COOKIE_STRING + "=" + token);
+        request.setRequestMethod(method);
+        return request;
     }
 
     private HttpURLConnection get(String path, String... header) throws IOException {

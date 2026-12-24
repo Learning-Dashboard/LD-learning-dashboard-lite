@@ -1,18 +1,17 @@
 package com.upc.gessi.qrapids.app.config.security;
 
 import com.upc.gessi.qrapids.app.config.libs.AuthTools;
-import com.upc.gessi.qrapids.app.config.libs.RouteFilter;
 import com.upc.gessi.qrapids.app.domain.models.AppUser;
 import com.upc.gessi.qrapids.app.domain.repositories.AppUser.UserRepository;
-import com.upc.gessi.qrapids.app.domain.models.Route;
-import com.upc.gessi.qrapids.app.domain.repositories.Route.RouteRepository;
 import io.jsonwebtoken.JwtException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.web.context.support.SpringBeanAutowiringSupport;
 
 import javax.servlet.FilterChain;
@@ -23,8 +22,7 @@ import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Arrays;
 
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.*;
 
@@ -32,13 +30,9 @@ public class JWTAuthorizationFilter extends BasicAuthenticationFilter {
 
 	private final AuthTools authTools;
 
-	private RouteFilter routeFilter;
-
     private SessionTimer sessionTimer;
 
     private UserRepository userRepository;
-
-    private RouteRepository routeRepository;
 
 	private boolean DEBUG = false;
 
@@ -46,10 +40,9 @@ public class JWTAuthorizationFilter extends BasicAuthenticationFilter {
 
     private java.util.logging.Logger logger = java.util.logging.Logger.getLogger("navigation");
 
-    public JWTAuthorizationFilter(AuthenticationManager authManager, UserRepository userRepository, RouteRepository routeRepository, AuthTools authTools) {
+    public JWTAuthorizationFilter(AuthenticationManager authManager, UserRepository userRepository, AuthTools authTools) {
         super(authManager);
         this.userRepository = userRepository;
-        this.routeRepository = routeRepository;
         this.authTools = authTools;
     }
 
@@ -68,7 +61,6 @@ public class JWTAuthorizationFilter extends BasicAuthenticationFilter {
 
         SpringBeanAutowiringSupport.processInjectionBasedOnCurrentContext(this);
 
-        this.routeFilter = new RouteFilter();
         // is an External request? true -> WebPage : false -> external
         // boolean origin = this.authTools.originRequest( req );
 
@@ -128,91 +120,56 @@ public class JWTAuthorizationFilter extends BasicAuthenticationFilter {
 
         /** --[ Filter implementation ]-- */
 
-        // Flag valitation
-        boolean isAllowed = false;
-
-        // Global route
         String origin_request = req.getRequestURI();
 
         // User container
         AppUser user = null;
 
-        // List of routes container
-        List<Route> routes = new ArrayList<>();
+        // The role is only needed, and the user only loaded, for resources that are not public.
+        // WebSecurity decides what each role can access.
+        if ( ! isPublicResource( req ) ) {
 
-        // Public resources
-        isAllowed = this.routeFilter.publicURLAttemp( origin_request );
+            user = this.userRepository.findByUsername( authentication.getName() );
 
-        if (! isAllowed )
-            isAllowed = this.routeFilter.globalURLAttemp( origin_request );
-
-        // We verify if route is a public resource
-        if( ! isAllowed ) {
-
-            // User data from DB
-            try {
-                user = this.userRepository.findByUsername( this.authTools.getUserToken( token ) );
-            } catch (JwtException | IllegalArgumentException e) {
+            if ( user == null ) {
                 logoutInvalidJwt(req, res, token, usingCookieToken);
                 return;
             }
 
-
-            if ( user!=null && user.getAdmin() )
-                isAllowed = true;
-
-
-            // Test elements and try to verify if the current route is allowed for the current user
-            else{
-                //isAllowed = true;
-                // Cast set object ot List of AppUSers
-                // Old version that checks if the route is allowed for a not admin user
-                //routes.addAll( user.getUserGroup().getRoutes() );
-                //isAllowed = this.routeFilter.filterShiled( origin_request, token, routes );
-                // New version.
-                isAllowed = !this.routeFilter.filterShiled( origin_request, token, routeRepository.findAll());
-            }
-
+            authentication = new UsernamePasswordAuthenticationToken( user.getUsername(), null,
+                    AuthorityUtils.createAuthorityList( "ROLE_" + ( user.getAdmin() ? ROLE_ADMIN : ROLE_USER ) ) );
         }
 
-        /** [ Route Filtering ] */
+        if (usingCookieToken) {
+            clearAuthCookie(res);
 
-        // Verfiy an redirect if user does not have permission to use the current route.
-        if ( ! isAllowed ){
+            // Web Application
+            // Set token auth in HTTP Only cookie client.
+            Cookie qrapids_token_client = new Cookie(COOKIE_STRING, token);
 
-            res.sendRedirect( "/login?error=User+does+not+have+permission" );
+            // Configuration
+            // Changed HttpOnly to false to read it from the application
+            qrapids_token_client.setHttpOnly(true);
+            qrapids_token_client.setSecure(true);
+            qrapids_token_client.setMaxAge((int) EXPIRATION_COOKIE_TIME / 1000);
+            qrapids_token_client.setPath("/");
 
-        } else {
-
-            if (usingCookieToken) {
-                clearAuthCookie(res);
-
-                // Web Application
-                // Set token auth in HTTP Only cookie client.
-                Cookie qrapids_token_client = new Cookie(COOKIE_STRING, token);
-
-                // Configuration
-                // Changed HttpOnly to false to read it from the application
-                qrapids_token_client.setHttpOnly(true);
-                qrapids_token_client.setSecure(true);
-                qrapids_token_client.setMaxAge((int) EXPIRATION_COOKIE_TIME / 1000);
-                qrapids_token_client.setPath("/");
-
-                sessionTimer.startTimer(username, token, (int) EXPIRATION_COOKIE_TIME / 1000);
-                res.addCookie(qrapids_token_client);
-            }
-
-            DateTimeFormatter dtf = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss");
-            LocalDateTime now = LocalDateTime.now();
-            logMessage(origin_request + " <- -> [Final status] : " + isAllowed);
-            if(user!=null)logger.info(user.getUsername() + " goes to " + origin_request+ " " + now);
-
-            SecurityContextHolder.getContext().setAuthentication(authentication);
-            chain.doFilter(req, res);
-
+            sessionTimer.startTimer(username, token, (int) EXPIRATION_COOKIE_TIME / 1000);
+            res.addCookie(qrapids_token_client);
         }
+
+        DateTimeFormatter dtf = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss");
+        LocalDateTime now = LocalDateTime.now();
+        if(user!=null)logger.info(user.getUsername() + " goes to " + origin_request+ " " + now);
+
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        chain.doFilter(req, res);
 
 	}
+
+    private boolean isPublicResource(HttpServletRequest req) {
+        return Arrays.stream(PUBLIC_MATCHERS).anyMatch(pattern -> new AntPathRequestMatcher(pattern).matches(req));
+    }
 
 	private void logMessage (String message) {
         if (this.DEBUG)

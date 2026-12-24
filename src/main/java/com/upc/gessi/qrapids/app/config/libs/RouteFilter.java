@@ -9,9 +9,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import java.util.List;
 import java.util.regex.Pattern;
 
-import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.GLOBAL_MATCHERS;
-import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.PUBLIC_MATCHERS;
-
 public class RouteFilter {
 
     @Autowired
@@ -20,43 +17,6 @@ public class RouteFilter {
     private boolean DEBUG = false;
 
     private Logger logger = LoggerFactory.getLogger(RouteFilter.class);
-
-    /**
-     * Main function, filter function, cleaning and comparation with user's allowed routes
-     * @param originRequest
-     * @param token
-     * @param routes
-     * @return
-     */
-    public boolean filterShiled(String originRequest, String token, List<Route> routes) {
-
-        // Validation flag
-        boolean success = false;
-
-        if( routes != null && !success ) {
-
-            success = userURLAttemp( originRequest, routes );
-
-        }
-
-        if (this.DEBUG)
-            logger.info(originRequest + " <- -> [Final status] : " + success);
-
-        return success;
-    }
-
-    public boolean publicURLAttemp( String url ) {
-        boolean success = false;
-        // Public resources
-        for ( String match : PUBLIC_MATCHERS ) {
-
-            if( success ) break;
-
-            else
-                success = attempRoute( url , match );
-        }
-        return success;
-    }
 
     public boolean userURLAttemp( String url, List<Route> routes ) {
 
@@ -68,20 +28,6 @@ public class RouteFilter {
 
             else
                 success = attempRoute( url, route.getPath() );
-        }
-
-        return success;
-    }
-
-    public  boolean globalURLAttemp( String url ){
-        boolean success = false;
-
-        for ( String route : GLOBAL_MATCHERS ) {
-
-            if( success ) break;
-
-            else
-                success = attempRoute( url, route );
         }
 
         return success;

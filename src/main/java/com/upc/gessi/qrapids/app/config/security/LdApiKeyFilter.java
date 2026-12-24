@@ -23,6 +23,7 @@ import java.util.Arrays;
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.COOKIE_STRING;
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.LD_API_KEY_HEADER;
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.PUBLIC_API_MATCHERS;
+import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.ROLE_API;
 
 public class LdApiKeyFilter extends OncePerRequestFilter {
 
@@ -65,7 +66,7 @@ public class LdApiKeyFilter extends OncePerRequestFilter {
 
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(new UsernamePasswordAuthenticationToken(
-                API_KEY_PRINCIPAL, null, AuthorityUtils.NO_AUTHORITIES));
+                API_KEY_PRINCIPAL, null, AuthorityUtils.createAuthorityList("ROLE_" + ROLE_API)));
         SecurityContextHolder.setContext(context);
 
         filterChain.doFilter(request, response);

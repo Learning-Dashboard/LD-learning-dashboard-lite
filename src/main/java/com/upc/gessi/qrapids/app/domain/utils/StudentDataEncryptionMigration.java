@@ -87,7 +87,9 @@ public class StudentDataEncryptionMigration implements ApplicationRunner {
     }
 
     private String decryptLegacy(String stored) throws GeneralSecurityException, CharacterCodingException {
-        Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+        // CBC is only used to read the values stored by older versions; new values are written with AES-GCM.
+        // It runs at startup on data from our own database, so nobody can use it as a padding oracle.
+        Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding"); // nosemgrep: java.lang.security.audit.cbc-padding-oracle.cbc-padding-oracle
         cipher.init(Cipher.DECRYPT_MODE,
                 new SecretKeySpec(legacyKey.getBytes(StandardCharsets.UTF_8), "AES"),
                 new IvParameterSpec(legacyInitVector.getBytes(StandardCharsets.UTF_8)));

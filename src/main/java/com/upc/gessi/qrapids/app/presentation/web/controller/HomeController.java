@@ -7,12 +7,12 @@ import com.upc.gessi.qrapids.app.domain.repositories.Question.QuestionRepository
 import com.upc.gessi.qrapids.app.domain.repositories.UserGroup.UserGroupRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.ModelAndView;
 import javax.validation.Valid;
-import java.util.Optional;
 
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.COOKIE_STRING;
 
@@ -104,14 +104,13 @@ public class HomeController {
      * @return
      */
     @PostMapping("/setupUser")
-    public String setupUser(@ModelAttribute(value = "appuser") @Valid AppUser user ) {
+    public String setupUser(@ModelAttribute(value = "appuser") @Valid AppUser user, Authentication authentication ) {
 
         try{
-            // Fetch user from db
-            Optional<AppUser> userOptional = this.userRepository.findById(user.getId());
+            // Always the user of the session, never the id of the form
+            AppUser userUpdate = this.userRepository.findByUsername(authentication.getName());
 
-            if (userOptional.isPresent()) {
-                AppUser userUpdate = userOptional.get();
+            if (userUpdate != null) {
                 userUpdate.setEmail(user.getEmail());
                 userUpdate.setAppuser_question(user.getAppuser_question());
                 userUpdate.setQuestion(bCryptPasswordEncoder.encode(user.getQuestion()));

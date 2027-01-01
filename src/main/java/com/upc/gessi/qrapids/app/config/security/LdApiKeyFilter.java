@@ -1,6 +1,12 @@
 package com.upc.gessi.qrapids.app.config.security;
 
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import javax.servlet.FilterChain;
@@ -13,18 +19,21 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
-import java.util.HashSet;
-import java.util.Set;
 
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.COOKIE_STRING;
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.LD_API_KEY_HEADER;
+import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.PUBLIC_API_MATCHERS;
+import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.ROLE_API;
 
 public class LdApiKeyFilter extends OncePerRequestFilter {
 
-    private static final Set<String> PUBLIC_API_PATHS = new HashSet<>(Arrays.asList(
-            "/api/serverUrl",
-            "/api/assessSIUrl"
-    ));
+    // Same matcher as WebSecurity: it compares the decoded path, as the controllers do
+    private static final RequestMatcher API_MATCHER = new AntPathRequestMatcher("/api/**");
+    private static final RequestMatcher[] PUBLIC_API_REQUEST_MATCHERS = Arrays.stream(PUBLIC_API_MATCHERS)
+            .map(AntPathRequestMatcher::new)
+            .toArray(RequestMatcher[]::new);
+
+    private static final String API_KEY_PRINCIPAL = "ld-api-key";
 
     private final boolean apiEnabled;
     private final String expectedApiKey;
@@ -55,6 +64,11 @@ public class LdApiKeyFilter extends OncePerRequestFilter {
             return;
         }
 
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(new UsernamePasswordAuthenticationToken(
+                API_KEY_PRINCIPAL, null, AuthorityUtils.createAuthorityList("ROLE_" + ROLE_API)));
+        SecurityContextHolder.setContext(context);
+
         filterChain.doFilter(request, response);
     }
 
@@ -63,21 +77,12 @@ public class LdApiKeyFilter extends OncePerRequestFilter {
             return false;
         }
 
-        String path = requestPath(request);
-        return path.startsWith("/api/") && !PUBLIC_API_PATHS.contains(path);
+        return API_MATCHER.matches(request)
+                && Arrays.stream(PUBLIC_API_REQUEST_MATCHERS).noneMatch(matcher -> matcher.matches(request));
     }
 
-    private String requestPath(HttpServletRequest request) {
-        String path = request.getRequestURI();
-        String contextPath = request.getContextPath();
-
-        if (contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)) {
-            return path.substring(contextPath.length());
-        }
-
-        return path;
-    }
-
+    // The cookie is only validated later, by JWTAuthorizationFilter. If it does not authenticate the
+    // request, WebSecurity rejects it.
     private boolean hasSessionCookie(HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) {

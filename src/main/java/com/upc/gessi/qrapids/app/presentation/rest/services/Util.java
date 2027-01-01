@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Set;
 
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.COOKIE_STRING;
+import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.ROLE_USER;
 
 @RestController
 public class Util {
@@ -128,6 +129,8 @@ public class Util {
         try {
             String token = this.authTools.getCookieToken(request, COOKIE_STRING);
             //String token = "";
+            // Users can only see their own projects
+            if (request.isUserInRole(ROLE_USER)) id = null;
             List<Project> l = new ArrayList<>(usersController.getAllowedProjects(token, id));
             List list = new ArrayList<String>();
             for(int i=0; i<l.size(); ++i) {

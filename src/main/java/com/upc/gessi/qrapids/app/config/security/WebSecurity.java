@@ -3,10 +3,11 @@ package com.upc.gessi.qrapids.app.config.security;
 import com.upc.gessi.qrapids.app.config.libs.AuthTools;
 import com.upc.gessi.qrapids.app.domain.controllers.UsersController;
 import com.upc.gessi.qrapids.app.domain.repositories.AppUser.UserRepository;
-import com.upc.gessi.qrapids.app.domain.repositories.Route.RouteRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -15,19 +16,21 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.context.annotation.Bean;
 
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.LOGIN_VIEW_URL;
-import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.WELCOME_VIEW_URL;
-import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.PUBLIC_MATCHERS;
+import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.*;
 
 @EnableWebSecurity
 public class WebSecurity extends WebSecurityConfigurerAdapter {
@@ -40,9 +43,6 @@ public class WebSecurity extends WebSecurityConfigurerAdapter {
 
     @Autowired
 	UsersController usersController;
-
-	@Autowired
-	private RouteRepository routeRepository;
 
 	@Autowired
 	private AuthTools authTools;
@@ -82,7 +82,7 @@ public class WebSecurity extends WebSecurityConfigurerAdapter {
 	protected void configure( HttpSecurity http ) throws Exception {
 
 		String public_and_secure = ( this.securityEnable )? "/resources/**" : "/**";
-        String public_api = ( this.apiEnable )?  "/api/**" : "/fonts/**";
+        String[] public_api = ( this.apiEnable )? PUBLIC_API_MATCHERS : new String[0];
 
 
 		http.cors().and().csrf().disable().authorizeRequests() // nosemgrep: java.spring.security.audit.spring-csrf-disabled.spring-csrf-disabled
@@ -95,18 +95,38 @@ public class WebSecurity extends WebSecurityConfigurerAdapter {
                 .antMatchers(public_api).permitAll()
 				.antMatchers(public_and_secure).permitAll()
 
-				.anyRequest().authenticated()
+				// API: users can read and send feedback; administrators and the API key can do everything
+				.antMatchers(ADMIN_API_MATCHERS).hasAnyRole(ROLE_ADMIN, ROLE_API)
+				.antMatchers(HttpMethod.GET, "/api/**").hasAnyRole(ROLE_USER, ROLE_ADMIN, ROLE_API)
+				.antMatchers(HttpMethod.POST, "/api/strategicIndicators/*/feedback").hasAnyRole(ROLE_USER, ROLE_ADMIN, ROLE_API)
+				.antMatchers("/api/**").hasAnyRole(ROLE_ADMIN, ROLE_API)
+
+				.antMatchers(USER_MATCHERS).hasAnyRole(ROLE_USER, ROLE_ADMIN)
+				.anyRequest().hasRole(ROLE_ADMIN)
+				.and()
+
+				.exceptionHandling().accessDeniedHandler(WebSecurity::handleAccessDenied)
 				.and()
 
 				.addFilter(new JWTAuthenticationFilter(authenticationManager(),usersController, authTools))
 				.addFilterBefore(new LdApiKeyFilter(apiEnable, ldApiKey), BasicAuthenticationFilter.class)
-				.addFilter(new JWTAuthorizationFilter(authenticationManager(), userRepository, routeRepository, authTools ))
+				.addFilter(new JWTAuthorizationFilter(authenticationManager(), userRepository, authTools ))
 
 				// this disables session creation on Spring Security
 				.sessionManagement().enableSessionUrlRewriting(false)
 				.and()
 				.sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS);
 
+	}
+
+	private static void handleAccessDenied(HttpServletRequest request, HttpServletResponse response, AccessDeniedException e) throws IOException {
+		if (new AntPathRequestMatcher("/api/**").matches(request)) {
+			response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+			response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+			response.getWriter().write("{\"error\":\"User does not have permission\"}");
+		} else {
+			response.sendRedirect("/login?error=User+does+not+have+permission");
+		}
 	}
 
 	@Override

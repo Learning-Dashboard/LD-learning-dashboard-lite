@@ -17,6 +17,7 @@ import java.util.List;
 
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.COOKIE_STRING;
 import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.HEADER_STRING;
+import static com.upc.gessi.qrapids.app.config.security.SecurityConstants.ROLE_USER;
 
 @RestController
 public class Updates {
@@ -32,7 +33,9 @@ public class Updates {
 
     @GetMapping("/api/update/last")
     @ResponseStatus(HttpStatus.OK)
-    public List<DTOUpdate> getLastUpdate(@RequestParam(value = "username", required = true) String username) {
+    public List<DTOUpdate> getLastUpdate(@RequestParam(value = "username", required = true) String username, HttpServletRequest request) {
+        // It also saves the last connection, so users can only use their own name
+        if (request.isUserInRole(ROLE_USER)) username = request.getRemoteUser();
         //String cookie_token = this.authTools.getCookieToken( request, COOKIE_STRING );
         return updatesController.getLastUpdate(username);
     }

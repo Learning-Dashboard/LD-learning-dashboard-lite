@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
@@ -93,11 +94,11 @@ public class UserProfileController {
      * @return
      */
     @RequestMapping(value = "/update", method = RequestMethod.POST)
-    public String updateEntity(@ModelAttribute(value = "appuser") @Valid AppUser user ) {
+    public String updateEntity(@ModelAttribute(value = "appuser") @Valid AppUser user, Authentication authentication ) {
         try{
-            Optional<AppUser> userOptional = this.userRepository.findById(user.getId());
-            if(userOptional.isPresent()) {
-                AppUser userUpdate = userOptional.get();
+            // Always the user of the session, never the id of the form
+            AppUser userUpdate = this.userRepository.findByUsername(authentication.getName());
+            if(userUpdate != null) {
                 userUpdate.setEmail(user.getEmail());
                 if(!(user.getAnonymousModeSelected() == null)) {
                     userUpdate.setAnonymousMode(user.isAnonymousMode());

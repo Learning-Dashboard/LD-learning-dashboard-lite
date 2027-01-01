@@ -11,6 +11,7 @@ import com.upc.gessi.qrapids.app.domain.repositories.UserGroup.UserGroupReposito
 import com.upc.gessi.qrapids.app.domain.utils.AnonymizationModes;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.ServletRequestDataBinder;
@@ -143,29 +144,6 @@ public class AuthController {
 	}
 
     /**
-     * Display sign up view
-     * @return
-     */
-	@GetMapping("/signup")
-    public ModelAndView showRegisterView() {
-
-	    // Count users
-        long users =  this.userRepository.count();
-
-        // First load validation
-        if( users == this.FirstUserRequired )
-            return new ModelAndView("redirect:/");
-
-
-	    ModelAndView view =  new ModelAndView("Auth/Signup");
-        view.addObject(QUESTIONS, this.questionRepository.findAll());
-        view.addObject(APPUSER, new AppUser());
-
-        return view;
-
-    }
-
-    /**
      * Reset vie
      * @return
      */
@@ -209,15 +187,22 @@ public class AuthController {
 
 
     /**
-     * Create User
-     * @param user
+     * Create User. Only for the first user of the application and for administrators, who use it
+     * from the users view.
+     * @param form
+     * @param admin only taken into account when the request comes from an administrator
+     * @param authentication null if there is no session
      * @return
      */
     @PostMapping("/signup")
-    public String signupUser(@ModelAttribute(value = APPUSER) @Valid AppUser user ) {
+    public String signupUser(@ModelAttribute SignupForm form,
+                             @RequestParam(value = "admin", defaultValue = "false") boolean admin,
+                             Authentication authentication) {
 
-        // First charge user register view
-        Long users =  this.userRepository.count();
+        boolean requestedByAdmin = isAdmin(authentication);
+
+        if ( !requestedByAdmin && this.userRepository.count() != this.FirstUserRequired )
+            return "redirect:/login?error=User+does+not+have+permission";
 
         // Number of groups
         long groups = this.userGroupRepository.count();
@@ -225,26 +210,38 @@ public class AuthController {
         // App has default group
         boolean hasDefaultGroup = this.userGroupRepository.existsByDefaultGroupIsTrue();
 
-
-        // User has one group with default property
-        if ( groups >= 1 && hasDefaultGroup ){
-            // Join user to group to the default group, if the aplication doesn't haver default group, is admin.
-            user.setAdmin( false );
-            user.setUserGroup( this.userGroupRepository.findByDefaultGroupIsTrue() );
-        }
-        else if (user.getAdmin()) user.setAdmin( true );
-
         try{
-            user.setQuestion( bCryptPasswordEncoder.encode( user.getQuestion() ) );
-            user.setPassword( bCryptPasswordEncoder.encode(user.getPassword()) );
+            AppUser user = new AppUser();
+            user.setUsername( form.getUsername() );
+            user.setEmail( form.getEmail() );
+            user.setAppuser_question( this.questionRepository.findById( form.getAppuser_question() ).orElse( null ) );
+            user.setQuestion( bCryptPasswordEncoder.encode( form.getQuestion() ) );
+            user.setPassword( bCryptPasswordEncoder.encode( form.getPassword() ) );
             user.setAnonymousModeSelected( AnonymizationModes.COUNTRIES );
             user.setAnonymousMode( false );
+
+            // User has one group with default property
+            if ( groups >= 1 && hasDefaultGroup ){
+                // Join user to the default group
+                user.setAdmin( false );
+                user.setUserGroup( this.userGroupRepository.findByDefaultGroupIsTrue() );
+            }
+            else user.setAdmin( requestedByAdmin && admin );
+
             this.userRepository.save( user );
         } catch( Exception e ){
             return "redirect:/login?error=signup error".replace(' ','+');
         }
 
         return "redirect:/login?success=Success";
+    }
+
+    private boolean isAdmin(Authentication authentication) {
+        if ( authentication == null )
+            return false;
+
+        AppUser user = this.userRepository.findByUsername( authentication.getName() );
+        return user != null && user.getAdmin();
     }
 
     /**

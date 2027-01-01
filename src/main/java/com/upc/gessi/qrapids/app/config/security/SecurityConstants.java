@@ -50,13 +50,48 @@ public class SecurityConstants {
 
 	};
 
-    public static final String[] GLOBAL_MATCHERS = {
-            LOGIN_VIEW_URL,
+    /** API endpoints that need neither the API key nor a session. */
+    public static final String[] PUBLIC_API_MATCHERS = {
+            "/api/serverUrl",
+            "/api/assessSIUrl"
+    };
+
+    public static final String ROLE_USER = "USER";
+    public static final String ROLE_ADMIN = "ADMIN";
+    public static final String ROLE_API = "API"; // Requests with the service-to-service API key
+
+    /** Views for any user with a session. The rest of the views are only for administrators. */
+    public static final String[] USER_MATCHERS = {
             "/home",
             "/setupUser",
-            "/reset-password",
             "/logout_user",
-            "/QRapids-0.0.1/CurrentEvaluation" // API CALL
+            "/DataProtection",
+            "/QualityAlerts",
+            "/StrategicIndicators/Current*",
+            "/StrategicIndicators/Historic*",
+            "/StrategicIndicators/Feedback",
+            "/StrategicIndicators/FeedbackReport",
+            "/DetailedStrategicIndicators/Current*",
+            "/DetailedStrategicIndicators/Historic*",
+            "/QualityFactors/Current*",
+            "/QualityFactors/Historic*",
+            "/DetailedQualityFactors/Current*",
+            "/DetailedQualityFactors/Historic*",
+            "/Metrics/Current*",
+            "/Metrics/Historic*",
+            "/QualityModelGraph",
+            "/QualityModelSunburst",
+            "/Products/Evaluation",
+            "/Products/DetailedEvaluation",
+            "/ws/**"
+    };
+
+    /** API endpoints that change data although they use GET. The final ** also covers a trailing slash. */
+    public static final String[] ADMIN_API_MATCHERS = {
+            "/api/*/import/**",
+            "/api/strategicIndicators/fetch/**",
+            "/api/strategicIndicators/assess/**",
+            "/api/assessStrategicIndicators/**"
     };
 
 }

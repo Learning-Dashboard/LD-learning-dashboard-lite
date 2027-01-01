@@ -10,6 +10,7 @@ import com.upc.gessi.qrapids.app.domain.utils.AnonymizationModes;
 import com.upc.gessi.qrapids.app.presentation.rest.dto.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -312,7 +313,19 @@ public class StudentsController {
 
     }
 
+    // The UniqueNameByProject constraint cannot compare names encrypted with a random IV
+    public void requireUniqueName(Long studentId, String name, Project project) {
+        if (name == null || project == null)
+            return;
+
+        for (Student other : studentRepository.findAllByProjectId(project.getId())) {
+            if (name.equals(other.getName()) && !other.getId().equals(studentId))
+                throw new DataIntegrityViolationException("There is already a student with this name in the project");
+        }
+    }
+
     public Student createStudent(DTOStudent studentDTO, Project project, List<Long> metricsIds){
+        requireUniqueName(null, studentDTO.getName(), project);
         Student student =  new Student(studentDTO.getName(), project);
         Map<DataSource, DTOStudentIdentity> identities = studentDTO.getIdentities();
 
@@ -329,6 +342,7 @@ public class StudentsController {
     }
 
     public void updateStudent(Student student, String studentName, Map<DataSource, DTOStudentIdentity>  newIdentities,  List<Long> metricsIds){
+        requireUniqueName(student.getId(), studentName, student.getProject());
         student.setName(studentName);
 
         List<StudentIdentity> previousIdentities = studentIdentityRepository.findAllByStudent(student);
